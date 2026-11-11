@@ -69,7 +69,8 @@ void main() {
     expect(tester.getCenter(close), const Offset(28, 32));
     final title = find.text('Nova análise');
     expect(tester.getTopLeft(title).dx, 60);
-    expect(tester.getCenter(find.byIcon(LucideIcons.info)).dx, 390 - 28);
+    // One help icon, as capture and Settings draw it (SPEC 0271).
+    expect(tester.getCenter(find.byIcon(LucideIcons.circleHelp)).dx, 390 - 28);
     final style = tester.widget<Text>(title).style!;
     expect(style.fontSize, AppTypography.titleLarge.fontSize);
     expect(style.color, Colors.white);

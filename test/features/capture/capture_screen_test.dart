@@ -16,6 +16,7 @@ import 'package:visiosoil_app/core/features/capture/capture_screen.dart';
 import 'package:visiosoil_app/core/features/details/widgets/result_lattice.dart';
 import 'package:visiosoil_app/core/features/capture/capture_ui_state.dart';
 import 'package:visiosoil_app/core/features/capture/guided_camera/capture_camera.dart';
+import 'package:visiosoil_app/core/features/capture/widgets/camera_permission_denied_view.dart';
 import 'package:visiosoil_app/core/routes/app_router.dart';
 import 'package:visiosoil_app/core/features/details/details_screen.dart';
 import 'package:visiosoil_app/core/services/classification_report.dart';
@@ -163,6 +164,7 @@ void main() {
     CameraPermissionProbe? requestCameraPermission,
     List<Override> overrides = const [],
     String initialLocation = '/capture',
+    bool openCameraOnStart = false,
   }) {
     final router = GoRouter(
       initialLocation: initialLocation,
@@ -191,6 +193,7 @@ void main() {
                 () async => AppPermissionStatus.granted,
             deletePickedFile: deletePickedFile,
             initialImagePath: initialImagePath,
+            openCameraOnStart: openCameraOnStart,
           ),
         ),
         _detailsStub(),
@@ -1534,7 +1537,11 @@ void main() {
   // never opens the camera, and a flag that cannot be read or written never
   // keeps the camera closed (SPEC 0142).
   group('capture guide', () {
-    Widget buildGuided(FakeCaptureGuideStore store, List<String> picks) {
+    Widget buildGuided(
+      FakeCaptureGuideStore store,
+      List<String> picks, {
+      bool openCameraOnStart = false,
+    }) {
       final router = GoRouter(
         initialLocation: '/',
         routes: [
@@ -1560,6 +1567,7 @@ void main() {
               checkCameraPermission: () async => AppPermissionStatus.granted,
               requestCameraPermission: () async => AppPermissionStatus.granted,
               deletePickedFile: _keepPickedFile,
+              openCameraOnStart: openCameraOnStart,
             ),
           ),
           GoRoute(
@@ -1637,6 +1645,28 @@ void main() {
       expect(find.byType(CaptureGuideScreen), findsOneWidget);
     });
 
+    // On arrival the guide stands before the camera, and its back button
+    // leaves capture with it (SPEC 0271).
+    testWidgets('back_from_the_guide_returns_to_the_opener', (tester) async {
+      final store = FakeCaptureGuideStore();
+      final picks = <String>[];
+      await tester.pumpWidget(
+        buildGuided(store, picks, openCameraOnStart: true),
+      );
+      await tester.tap(find.text('open capture'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CaptureGuideScreen), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CaptureGuideScreen), findsNothing);
+      expect(find.byType(CaptureScreen), findsNothing);
+      expect(find.text('open capture'), findsOneWidget);
+      expect(picks, isEmpty);
+      expect(store.seen, isFalse);
+    });
+
     testWidgets('an_unreadable_flag_does_not_block_the_camera',
         (tester) async {
       final picks = <String>[];
@@ -1693,6 +1723,121 @@ void main() {
       await tester.tap(find.text('Câmera'));
       await handOver(tester);
       expect(picks, ['camera']);
+    });
+  });
+
+  // Capture opens the camera as it arrives, unless it arrives with a
+  // recovered photograph (SPEC 0271).
+  group('camera on arrival', () {
+    Widget buildArrival({
+      required CameraImagePicker pickFromCamera,
+      FakeSoilRecordRepository? repository,
+      CameraPermissionProbe? cameraPermission,
+      String? initialImagePath,
+    }) =>
+        buildScreen(
+          pickFromCamera: pickFromCamera,
+          locate: () async => null,
+          classify: (_) async =>
+              const InferenceResult(textureClass: 'Media', confidenceScore: 0.7),
+          repository: repository,
+          checkCameraPermission: cameraPermission,
+          requestCameraPermission: cameraPermission,
+          initialImagePath: initialImagePath,
+          initialLocation: '/',
+          openCameraOnStart: true,
+        );
+
+    Future<void> arrive(WidgetTester tester) async {
+      await tester.tap(find.text('open capture'));
+      await settle(tester);
+    }
+
+    testWidgets('arrival_opens_the_camera', (tester) async {
+      final picks = <String>[];
+      await tester.pumpWidget(buildArrival(pickFromCamera: () async {
+        picks.add('camera');
+        return XFile(samplePath);
+      }));
+      await arrive(tester);
+      await handOver(tester);
+
+      expect(picks, ['camera']);
+      expect(find.text('DETAILS_STUB 1'), findsOneWidget);
+    });
+
+    testWidgets('nothing_shows_while_the_camera_opens', (tester) async {
+      final shot = Completer<XFile?>();
+      await tester.pumpWidget(buildArrival(pickFromCamera: () => shot.future));
+      await tester.tap(find.text('open capture'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CaptureScreen), findsOneWidget);
+      expect(find.text('Câmera'), findsNothing);
+      expect(find.text('Nova análise'), findsNothing);
+
+      shot.complete(null);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a_cancelled_arrival_returns_to_the_opener', (tester) async {
+      final repository = FakeSoilRecordRepository();
+      await tester.pumpWidget(buildArrival(
+        pickFromCamera: () async => null,
+        repository: repository,
+      ));
+      await tester.tap(find.text('open capture'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CaptureScreen), findsNothing);
+      expect(find.text('open capture'), findsOneWidget);
+      expect(repository.createCalls, isEmpty);
+    });
+
+    testWidgets('a_refused_arrival_shows_the_denied_view', (tester) async {
+      final picks = <String>[];
+      await tester.pumpWidget(buildArrival(
+        pickFromCamera: () async {
+          picks.add('camera');
+          return XFile(samplePath);
+        },
+        cameraPermission: () async => AppPermissionStatus.denied,
+      ));
+      await tester.tap(find.text('open capture'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CameraPermissionDeniedView), findsOneWidget);
+      expect(picks, isEmpty);
+    });
+
+    testWidgets('a_camera_that_fails_on_arrival_stays_on_capture',
+        (tester) async {
+      await tester.pumpWidget(buildArrival(
+        pickFromCamera: () async => throw Exception('camera busy'),
+      ));
+      await tester.tap(find.text('open capture'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Não foi possível abrir a câmera.'), findsOneWidget);
+      expect(find.text('Câmera'), findsOneWidget);
+    });
+
+    testWidgets('a_recovered_photograph_opens_no_camera', (tester) async {
+      final picks = <String>[];
+      final repository = FakeSoilRecordRepository();
+      await tester.pumpWidget(buildArrival(
+        pickFromCamera: () async {
+          picks.add('camera');
+          return XFile(samplePath);
+        },
+        repository: repository,
+        initialImagePath: samplePath,
+      ));
+      await arrive(tester);
+      await handOver(tester);
+
+      expect(picks, isEmpty);
+      expect(repository.createCalls.single.imagePath, samplePath);
     });
   });
 
@@ -1825,8 +1970,9 @@ void main() {
 
     Future<(GuidedCameraHarness, List<String>)> pumpRouted(
       WidgetTester tester,
-      FakeSoilRecordRepository repository,
-    ) async {
+      FakeSoilRecordRepository repository, {
+      bool openCameraOnStart = false,
+    }) async {
       final h = GuidedCameraHarness();
       final deleted = <String>[];
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -1835,8 +1981,19 @@ void main() {
       addTearDown(() =>
           messenger.setMockMethodCallHandler(SystemChannels.platform, null));
       final router = GoRouter(
-        initialLocation: '/capture',
+        initialLocation: openCameraOnStart ? '/' : '/capture',
         routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, _) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => context.push('/capture'),
+                  child: const Text('open capture'),
+                ),
+              ),
+            ),
+          ),
           GoRoute(
             path: '/capture',
             builder: (_, _) => CaptureScreen(
@@ -1844,6 +2001,7 @@ void main() {
               checkCameraPermission: () async => AppPermissionStatus.granted,
               requestCameraPermission: () async => AppPermissionStatus.granted,
               deletePickedFile: (path) async => deleted.add(path),
+              openCameraOnStart: openCameraOnStart,
             ),
           ),
           // The production route's own builder, so a broken /camera fails here.
@@ -1894,6 +2052,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('guided-camera-shutter')), findsNothing);
       expect(shownPath(tester), isNull);
+      expect(repository.createCalls, isEmpty);
+    });
+
+    // Arriving opens the guided camera, and back from it leaves capture
+    // with it (SPEC 0271).
+    testWidgets('back_from_the_guided_camera_returns_to_the_opener',
+        (tester) async {
+      final repository = FakeSoilRecordRepository();
+      await pumpRouted(tester, repository, openCameraOnStart: true);
+      await tester.tap(find.text('open capture'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('guided-camera-shutter')), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('guided-camera-shutter')), findsNothing);
+      expect(find.byType(CaptureScreen), findsNothing);
+      expect(find.text('open capture'), findsOneWidget);
       expect(repository.createCalls, isEmpty);
     });
 

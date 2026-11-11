@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:visiosoil_app/core/features/capture/capture_screen.dart';
 import 'package:visiosoil_app/core/routes/app_router.dart';
 import 'package:visiosoil_app/core/widgets/route_error_view.dart';
 
@@ -63,5 +64,40 @@ void main() {
     test('compare_route_is_registered', () {
       expect(topLevelPaths(), contains('/compare'));
     });
+
+    // Capture opens the camera on arrival, except with a photograph
+    // recovered after a restart, which arrives as the extra (SPEC 0271).
+    testWidgets(
+      'capture_route_opens_the_camera_unless_a_photograph_is_recovered',
+      (tester) async {
+        final capture = appRouter.configuration.routes
+            .whereType<GoRoute>()
+            .singleWhere((route) => route.path == '/capture');
+        GoRouterState arriving(Object? extra) => GoRouterState(
+              appRouter.configuration,
+              uri: Uri.parse('/capture'),
+              matchedLocation: '/capture',
+              fullPath: '/capture',
+              pathParameters: const {},
+              pageKey: const ValueKey('capture'),
+              extra: extra,
+            );
+        late BuildContext context;
+        await tester.pumpWidget(Builder(builder: (built) {
+          context = built;
+          return const SizedBox();
+        }));
+
+        final fresh = capture.builder!(context, arriving(null)) as CaptureScreen;
+        expect(fresh.openCameraOnStart, isTrue);
+        expect(fresh.initialImagePath, isNull);
+
+        final recovered =
+            capture.builder!(context, arriving('/lost/shot.jpg'))
+                as CaptureScreen;
+        expect(recovered.openCameraOnStart, isFalse);
+        expect(recovered.initialImagePath, '/lost/shot.jpg');
+      },
+    );
   });
 }
