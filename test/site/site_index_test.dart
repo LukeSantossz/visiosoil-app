@@ -36,6 +36,14 @@ void main() {
     expect(index, contains('A4'));
   });
 
+  // Reverse geocoding and Google sign-in use the network, as the privacy
+  // policy (site/privacidade.html) discloses; the page must not claim the
+  // whole app is network- or server-free, only that the texture analysis is.
+  test('index_scopes_the_offline_claim_to_the_analysis', () {
+    expect(index, contains('texture analysis runs on the device'));
+    expect(index, isNot(contains('no network')));
+  });
+
   test('index_names_the_thesis_origin', () {
     expect(index, contains('undergraduate thesis'));
     expect(index, contains('Fatec Pompeia'));

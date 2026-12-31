@@ -69,6 +69,10 @@ figure, no download count, no user count).
   sample on an A4 sheet.
 - `index_names_the_thesis_origin`: the page says VisioSoil was developed as
   an undergraduate thesis at Fatec Pompeia.
+- `index_scopes_the_offline_claim_to_the_analysis`: the page says the texture
+  analysis runs on the device, and does not claim the app as a whole is
+  network- or server-free — reverse geocoding and Google sign-in use the
+  network, as `privacidade.html` already discloses.
 - `index_shows_the_real_screenshot`: the page's `<img>` references a file
   under `site/` whose bytes match
   `docs/design/screenshots/onboarding-sample-photo.png`.
