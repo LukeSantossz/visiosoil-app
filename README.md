@@ -9,7 +9,7 @@
 
 > A Flutter app that turns a phone photograph of a soil sample on an A4 sheet into a georeferenced record with an estimated texture class, computed on the device and kept on it.
 
-<p align="center"><img src="docs/screenshots/onboarding-sample-photo.png" alt="VisioSoil onboarding, step 2 of 4: photograph the soil sample" width="320"></p>
+<p align="center"><img src="docs/design/screenshots/onboarding-sample-photo.png" alt="VisioSoil onboarding, step 2 of 4: photograph the soil sample" width="320"></p>
 
 <p align="center"><em>Onboarding screen of the app, built for Linux desktop from this repository.</em></p>
 
